@@ -1,0 +1,60 @@
+<!doctype html><html lang="id"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>Gold Remote</title>
+<style>
+body{margin:0;background:#0f1423;color:#fff;font-family:sans-serif;padding:16px}
+input,button{width:100%;box-sizing:border-box;padding:14px;margin:6px 0;border:0;border-radius:8px;font-size:16px}
+button{background:#3cb371;color:#fff;font-weight:bold}.red{background:#d9534f}.grey{background:#3c445a}
+.card{background:#1a2134;border-radius:10px;padding:14px;margin:10px 0}.big{font-size:28px;font-weight:bold}.s{color:#aaa;font-size:13px}
+</style></head><body>
+<h2>GOLD REMOTE</h2>
+<div id="login">
+<input id="key" placeholder="Web API Key Firebase"><input id="url" placeholder="Database URL (https://...)">
+<input id="email" type="email" placeholder="Email"><input id="pass" type="password" placeholder="Password">
+<button onclick="login()">Masuk</button></div>
+<div id="main" hidden>
+<div class="card"><div class="s" id="net">Menghubungkan...</div><div class="s">PROFIT HARI INI</div><div class="big" id="profit">-</div>
+<div class="s">FLOATING</div><div class="big" id="float">-</div><div class="s" id="info"></div></div>
+<button onclick="setOn(true)">EA ON</button><button class="grey" onclick="setOn(false)">EA OFF</button>
+<div class="card"><div class="s">LOT AWAL (berlaku di rangkaian berikutnya)</div>
+<input id="lot" type="number" step="0.01" min="0.01" inputmode="decimal"><button onclick="setLot()">Simpan Lot</button></div>
+<button class="red" onclick="closeAll()">TUTUP SEMUA POSISI + OFF</button></div>
+<script>
+const $=id=>document.getElementById(id);let token,uid,refresh,busy=false;
+['key','url','email'].forEach(k=>$(k).value=localStorage.getItem(k)||'');
+async function login(){
+ const r=await fetch('https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key='+$('key').value.trim(),
+  {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({email:$('email').value.trim(),password:$('pass').value,returnSecureToken:true})}).catch(()=>null);
+ if(!r||!r.ok){alert('Gagal masuk. Cek API key, email, password, dan internet.');return}
+ const j=await r.json();token=j.idToken;uid=j.localId;refresh=j.refreshToken;
+ ['key','url','email'].forEach(k=>localStorage.setItem(k,$(k).value.trim()));
+ $('login').hidden=true;$('main').hidden=false;
+ const c=await db('cmd');if(c&&c.lot)$('lot').value=c.lot;
+ poll();setInterval(poll,3000);setInterval(renew,45*60000);
+}
+async function renew(){
+ const r=await fetch('https://securetoken.googleapis.com/v1/token?key='+$('key').value.trim(),
+  {method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:'grant_type=refresh_token&refresh_token='+refresh});
+ if(r.ok){const j=await r.json();token=j.id_token;refresh=j.refresh_token}
+}
+async function db(path,method,data){
+ const r=await fetch($('url').value.trim().replace(/\/$/,'')+'/users/'+uid+'/'+path+'.json?auth='+token,
+  {method:method||'GET',body:data?JSON.stringify(data):undefined});
+ if(!r.ok)throw new Error(r.status);return r.json();
+}
+async function poll(){
+ if(busy)return;busy=true;
+ try{const s=await db('status');
+  if(!s){$('net').textContent='Belum ada data dari EA'}else{
+   const online=Date.now()/1000-s.time<30;
+   $('net').textContent=(online?'EA tersambung':'EA TIDAK TERSAMBUNG (data lama)')+' | '+(s.on?'ON':'OFF');
+   $('profit').textContent=s.profit.toFixed(2)+' '+s.currency;
+   $('float').textContent=s.floating.toFixed(2)+' '+s.currency;
+   $('info').textContent='Saldo '+s.balance.toFixed(2)+' | Layer '+s.layers+' | Lot '+s.lot;}
+ }catch(e){$('net').textContent='Koneksi gagal'}busy=false;
+}
+async function send(data,msg){try{await db('cmd','PATCH',data);alert(msg)}catch(e){alert('Perintah GAGAL terkirim')}}
+function setOn(on){send({on},'Terkirim: EA '+(on?'ON':'OFF'))}
+function setLot(){const lot=Number($('lot').value);if(!(lot>0)){alert('Lot tidak valid');return}
+ if(confirm('Ubah lot awal ke '+lot+'?'))send({lot},'Lot terkirim')}
+function closeAll(){if(confirm('Tutup semua posisi EA sekarang, termasuk yang rugi?'))send({on:false,closeId:Math.floor(Date.now()/1000)},'Perintah tutup terkirim. Cek floating.')}
+</script></body></html>
